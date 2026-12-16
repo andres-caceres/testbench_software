@@ -1,0 +1,239 @@
+Firmware Specification: ESP32 Motor Test Rig (v1.1)
+1. System Overview & Locked Decisions
+
+This specification defines the production firmware architecture for an ESP32 motor thrust and telemetry test rig.
+
+Locked Design Decisions
+
+    Persistent Storage (ParameterConfig): Uses ESP32 NVS (Preferences library) on flash to persist calibration values, safety limits, and rig configuration across power cycles.
+
+    Telemetry Format (SerialComm): Uses Arduino Serial Plotter syntax (key:value,key:value...) for real-time plotting and PC serial capture.
+
+    Serial Prerequisite: A valid serial connection must be established before any test can be initiated or run. The firmware will verify connectivity before transitioning to test-related states.
+
+    Emergency Stop (PIN_ESTOP): Wired as active-HIGH (HIGH = E-stop asserted/triggered, LOW = normal) with an external pull resistor on GPIO 35.
+
+    Sweep Relay & ESC Continuity: Once armed for a test run, PIN_RELAY stays energized across consecutive throttle steps without cutting ESC power or disarming between steps (throttle is set cleanly to 0 / minimum PWM when stopping or holding between steps).
+
+    Hardware Test Gating (STATE_HW_TEST): Guarded by a compile-time macro (#define ENABLE_HW_TEST). It is disabled by default and unreachable from menus or runtime inputs unless compiled in.
+
+    MPU6050 Soft-Fail: The MPU6050 is integrated into the sensor suite but implemented with a "soft-fail" mechanism. If the sensor is offline or unresponsive, the system continues to operate normally, providing "null" or "error" values for vibration/acceleration without blocking or crashing the main loop.
+
+Hardware & Peripherals in Scope
+
+    MCU: ESP32 (Arduino framework / C++)
+
+    Actuators:
+
+        Motor power relay (PIN_RELAY, active level HIGH or LOW per config)
+
+        Brushless ESC (PIN_ESC driven via LEDC PWM at 50 Hz, 14-bit resolution)
+
+        Buzzer (PIN_BUZZER)
+
+        RGB status LED (PIN_LED_R, PIN_LED_G, PIN_LED_B)
+
+    Display: 16x2 I2C character LCD (0x27 by default on PIN_SDA / PIN_SCL)
+
+    Sensors & Inputs:
+
+        DS18B20 temperature sensor (PIN_TEMP, OneWire)
+
+        HX711 load cell amplifier (PIN_HX_DT, PIN_HX_SCK) for thrust (kg)
+
+        ACS758 current sensor (PIN_CURRENT, ADC millivolts)
+
+        Optical/Hall IR sensor (PIN_IR) for shaft rotation and RPM estimation
+
+        Rotary encoder (PIN_ENC_CLK, PIN_ENC_DT, PIN_ENC_SW) for local UI navigation/selection
+
+        Hardware Emergency Stop switch (PIN_ESTOP, active-HIGH with external pull resistor)
+
+        MPU6050 IMU (I2C) for vibration and acceleration monitoring
+
+2. State Machine Architecture
+Core Rules
+
+    loop() runs a non-blocking switch (currentState) dispatcher.
+
+    Normal operating states avoid blocking delay() calls; timing uses millis() elapsed-time checks.
+
+    Fail-safe outputs (relayOff(), minimum/zero ESC LEDC duty, buzzer/RGB alarm off) are applied at the top of setup() before peripheral initialization.
+
+States & Flow
+
+    STATE_HW_TEST (Compile-Time Gated Only via #ifdef ENABLE_HW_TEST)
+
+        Interactive Serial test bench (115200 baud) for verifying relays, LEDC ESC PWM, RGB LED colors, buzzer, LCD patterns/backlight, IR pin state-change streaming, E-stop pin polling, encoder events, and single-shot or streamed sensor reads.
+
+        Excluded from normal builds when ENABLE_HW_TEST is not defined.
+
+    STATE_BOOT_INIT
+
+        Initializes safe pin states, starts I2C/LCD, attaches LEDC to PIN_ESC, loads ParameterConfig from NVS, initializes sensors, and attaches interrupts (PIN_ESTOP rising edge, PIN_ENC_CLK, PIN_IR).
+
+        Transitions to STATE_HW_TEST (if #ifdef ENABLE_HW_TEST) or STATE_CALIBRATE.
+
+    STATE_CALIBRATE
+
+        Ensures motor is stopped (setEscThrottle(0) and relayOff()), tares HX711 load cell, samples zero-current millivolts (currentZeroMv), and resets RPM estimator state.
+
+        Transitions to STATE_IDLE_MENU.
+
+    STATE_IDLE_MENU
+
+        Displays main options via LCD, rotary encoder, and Serial commands: start a test run, enter STATE_HIGH_LEVEL_TEST, or re-run calibration.
+        In this state, the system can receive and update test parameters and calibration values via Serial (from the UI).
+
+        Transitions to STATE_READY_TO_START (via UI "Launch" button or Serial command).
+
+    STATE_READY_TO_START
+
+        Entered when the UI "Launch" button is pressed AND a valid serial connection is established. The firmware holds the configured parameters and waits for a physical hardware button press (e.g., PIN_ENC_SW) before transitioning to STATE_ARM_ESC.
+
+        Transitions to STATE_ARM_ESC upon hardware button press.
+
+    STATE_ARM_ESC
+
+        Sets ESC throttle to 0 (PWM_MIN_DUTY), energizes PIN_RELAY, and waits ESC_ARM_MS non-blockingly while monitoring E-stop.
+
+        Transitions to STATE_RUN_TEST.
+
+    STATE_RUN_TEST
+
+        Applies activeThrottle, samples sensors non-blockingly, emits real-time Arduino Serial Plotter frames, updates LCD, and checks safety limits (MAX_TEMP_C, MAX_THRUST_KG, MAX_CURRENT_A, temperature sensor faults).
+
+        When a step's dwell time finishes:
+
+            Automatic sweep with steps remaining: Increments activeThrottle (clamped to endThrottle), resets step timer/RPM window, and stays in STATE_RUN_TEST with PIN_RELAY still energized and ESC armed.
+
+            Run complete: Sets ESC throttle to 0 and transitions to STATE_TEST_COMPLETE (keeping relay policy consistent with safe completion—see Section 5).
+
+    STATE_HIGH_LEVEL_TEST (Sensor Calibration & High-Level Verification)
+
+        Guided high-level verification state (entered from STATE_IDLE_MENU or Serial command) supporting:
+
+            Known-weight thrust span calibration (THRUST_SCALE calculation and NVS save) and zero check
+
+            Current sensor zero/offset check and sensitivity verification
+
+            RPM estimator check and safety-limit threshold inspection
+
+        Returns to STATE_IDLE_MENU on exit.
+
+    STATE_TEST_COMPLETE
+
+        Ensures throttle is 0, displays test summary on LCD, and waits for encoder press or Serial command to return to STATE_IDLE_MENU.
+
+    STATE_FAULT_STOP (Emergency Stop / Limit Breach)
+
+        Latched fault state entered immediately on E-stop ISR assertion or limit breach.
+
+        Cuts PIN_RELAY off, sets ESC throttle to 0, and activates buzzer/RGB alarm.
+
+        Remains latched until PIN_ESTOP returns LOW (inactive) and an explicit reset/acknowledge command or encoder action clears the fault and returns to STATE_IDLE_MENU.
+
+3. Independent Modules & Classes
+3.1 RpmEstimator (Independent IR / RPM Sensor Class)
+
+    Files: RpmEstimator.h, RpmEstimator.cpp
+
+    Responsibilities:
+
+        Configures PIN_IR and attaches the pulse ISR (IRAM_ATTR), incrementing a volatile uint32_t pulse counter and recording volatile uint32_t lastPulseMicros.
+
+        Computes rpm non-blockingly in update(uint32_t nowMs, uint32_t nowUs):
+
+            Uses elapsed pulse count over a periodic window (e.g., 250–500 ms or 1000 ms) and/or inter-pulse interval (nowUs - prevPulseMicros) when pulses are active.
+
+            Decays rpm to 0 if no pulse is seen within a zero-speed timeout (e.g., 500 ms at low speeds).
+
+        Exposes reset(), getRpm(), getPulseCount(), getLastPinState(), and optional state-change flag for hardware testing.
+
+3.2 SerialComm (Independent Serial Formatting & Command Class)
+
+    Files: SerialComm.h, SerialComm.cpp
+
+    Responsibilities:
+
+        Non-blocking Serial line reader buffering characters until \n (ignoring \r) and invoking a command callback/handler.
+
+        Primary interface for receiving test parameters, external calibration values, and software-requested state changes.
+
+        Arduino Serial Plotter Formatter: sendPlotterFrame(...) outputs single-line label:value pairs separated by commas at a paced interval (e.g., every 50–100 ms), for example:
+
+        sc:250,rpm:4820,thrust_kg:1.42,current_a:8.35,temp_c:34
+
+        Separates plotter telemetry lines from diagnostic/command responses so Serial Plotter charts stay clean during active runs.
+
+3.3 ParameterConfig (ESP32 NVS Persistent Config Class)
+
+    Files: ParameterConfig.h, ParameterConfig.cpp
+
+    Responsibilities:
+
+        Wraps ESP32 Preferences (NVS namespace "rig_cfg") to persist and restore parameters across power cycles.
+
+        Holds typed fields with safe defaults:
+
+            float thrustScale
+
+            float currentZeroMv
+
+            float sensMvPerA
+
+            uint8_t pulsesPerRev
+
+            int maxTempC
+
+            float maxThrustKg
+
+            float maxCurrentA
+
+            uint32_t pwmMinDuty, uint32_t pwmMaxDuty, uint32_t escArmMs
+
+            bool relayActiveHigh
+
+        Methods: begin(), load(), save(), resetDefaults(), printSummary(Print& out).
+
+3.4 Non-Blocking Rotary Encoder (RotaryEncoder)
+
+    Files: RotaryEncoder.h, RotaryEncoder.cpp
+
+    Responsibilities:
+
+        Quadrature ISR on PIN_ENC_CLK (reading PIN_ENC_DT) updates volatile int32_t deltaSteps without blocking.
+
+        consumeSteps() atomically reads and clears pending step deltas for the main loop.
+
+        updateButton(uint32_t nowMs) debounces PIN_ENC_SW with millis() and exposes wasClicked().
+
+3.5 Emergency Stop ISR (isrEmergencyStop)
+
+    Responsibilities:
+
+        Attached to PIN_ESTOP (RISING edge, active-HIGH with external pull resistor).
+
+        In IRAM_ATTR: immediately drives PIN_RELAY to inactive (!relayActiveLevel) and sets volatile bool estopTriggered = true.
+
+        Main loop checks estopTriggered || (digitalRead(PIN_ESTOP) == HIGH) to force setEscThrottle(0), assert alarm outputs, and enter STATE_FAULT_STOP.
+
+4. Suggested File Layout & Next Steps
+
+A clean modular structure keeps each concern isolated:
+
+    MotorTestRig.ino — top-level setup, non-blocking loop(), state machine dispatcher, and #ifdef ENABLE_HW_TEST bench.
+
+    Config.h — pin definitions, build flags (ENABLE_HW_TEST), and default constants.
+
+    ParameterConfig.h / ParameterConfig.cpp — NVS persistence class.
+
+    RpmEstimator.h / RpmEstimator.cpp — IR interrupt & RPM estimation class.
+
+    SerialComm.h / SerialComm.cpp — Serial Plotter output formatter & line command parser.
+
+    RotaryEncoder.h / RotaryEncoder.cpp — non-blocking quadrature + button handler.
+
+One Quick Note on Test Completion
+
+When a test finishes normally (STATE_TEST_COMPLETE), de-energize PIN_RELAY (relayOff()) as soon as the test step/sweep completes.

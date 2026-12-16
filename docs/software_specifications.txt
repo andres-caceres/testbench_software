@@ -1,0 +1,59 @@
+# Software Specifications: Motor Test Rig Visualizer (v1.1)
+
+## 1. Overview
+A Python-based desktop application designed to provide real-time telemetry visualization for the ESP32 Motor Test Rig. The software acts as a bridge between the ESP32 firmware and the user, providing high-resolution graphs, state monitoring, and safety alerts.
+
+## 2. Technology Stack
+- **Language**: Python 3.x
+- **GUI Framework**: PyQt6
+- **Plotting Library**: Matplotlib (integrated with PyQt6)
+- **Serial Communication**: PySerial
+
+## 3. Core Requirements
+
+### 3.1 Serial Communication
+- **Connection Management**:
+    - Support for selecting COM ports and baud rates (Default: 115200).
+    - Automatic reconnection or manual "Reconnect" button.
+- **Data Parsing**:
+    - Read lines from the serial buffer.
+    - Parse the Arduino Serial Plotter format: `key:value,key:value...`
+    - Handle malformed lines gracefully without crashing the parser.
+
+### 3.2 Telemetry Visualization (Real-time)
+- **Plots**: The software shall display real-time plots for the following primary metrics:
+    - **RPM**: Current shaft rotation speed.
+    - **Thrust (kg)**: Weight measurements from the HX711 load cell.
+    - **Current (A)**: Real-time current consumption.
+    - **Temperature (C)**: Temperature from the DS18B20.
+    - **Vibration/Acceleration**: Data from the MPU6050 (optional/configurable).
+- **Plotting Performance**:
+    - Maintain a sliding window of data (e.g., last 10 seconds or last 100 points).
+    - Smoothly update plots at a rate consistent with the firmware's telemetry output (every 50-100ms).
+    - **Single Switchable Plot**: The main UI area will feature a large plot that can be switched between different telemetry streams (RPM, Thrust, Current, Temp, etc.) via a selection menu or buttons.
+
+### 3.3 UI & UX
+- **Main Dashboard**:
+    - A primary plot area for the selected telemetry stream.
+    - A "Status" panel showing the current firmware state (e.g., `STATE_BOOT_INIT`, `STATE_RUN_TEST`).
+    - A "Telemetry Readout" panel showing raw numerical values for all active sensors.
+- **Safety & Alerts**:
+    - Visual indicators (e.g., background color changes, blinking icons) if the firmware enters `STATE_FAULT_STOP`.
+    - Highlight individual plots/values when safety limits are breached (e.g., `MAX_TEMP_C`, `MAX_THRUST_KG`).
+- **Launch Logic**:
+    - A "Launch" button in the UI initiates the test sequence.
+    - Upon clicking "Launch", the UI must enter a "Waiting for Hardware Signal" state.
+    - The UI should display a prominent visual prompt (e.g., a blinking notice) informing the user that the physical hardware button must now be pressed to begin the test.
+
+### 3.4 Data Handling
+- **Logging**: Automatically save all telemetry data to a CSV file during each test run.
+- **Configuration**: Ability to toggle which sensors are currently displayed on the dashboard and configure plot styles.
+- **Remote Configuration**: When the system is in `STATE_IDLE_MENU`, the UI should allow the user to input and send test parameters and calibration values to the ESP32 via serial.
+
+## 4. State Mapping
+The software shall display the corresponding state from the firmware:
+- `STATE_IDLE_MENU`: Show "System Ready" status. Allow parameter configuration.
+- `STATE_READY_TO_START`: Show "Awaiting Hardware Button Press" status.
+- `STATE_RUN_TEST`: Show active plotting and "Testing" status.
+- `STATE_FAULT_STOP`: Trigger "EMERGENCY STOP" visual alarm.
+- `STATE_TEST_COMPLETE`: Display "Test Success" summary.

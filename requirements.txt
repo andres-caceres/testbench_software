@@ -1,0 +1,5 @@
+numpy
+matplotlib
+PyQt6
+pyqt6-tools
+pyserial

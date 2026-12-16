@@ -1,0 +1,34 @@
+# Constants for Motor Test Rig Software
+
+# Firmware States
+STATE_BOOT_INIT = "STATE_BOOT_INIT"
+STATE_CALIBRATE = "STATE_CALIBRATE"
+STATE_IDLE_MENU = "STATE_IDLE_MENU"
+STATE_READY_TO_START = "STATE_READY_TO_START"
+STATE_ARM_ESC = "STATE_ARM_ESC"
+STATE_RUN_TEST = "STATE_RUN_TEST"
+STATE_HIGH_LEVEL_TEST = "STATE_HIGH_LEVEL_TEST"
+STATE_TEST_COMPLETE = "STATE_TEST_COMPLETE"
+STATE_FAULT_STOP = "STATE_FAULT_STOP"
+
+# Plotting Configuration
+PLOT_WINDOW_SIZE = 100
+UPDATE_INTERVAL_MS = 50
+
+# Safety Limits (Defaults - can be overridden via Serial/UI)
+MAX_TEMP_C = 80.0
+MAX_THRUST_KG = 50.0
+MAX_CURRENT_A = 20.0
+
+# Hardware Mapping (To be updated via UI/Serial if needed)
+# These should match the firmware_specifications.txt
+PIN_RELAY = 32
+PIN_ESC = 13
+PIN_BUZZER = 12
+PIN_LED_R = 14
+PIN_LED_G = 27
+PIN_LED_B = 26
+PIN_ESTOP = 35
+
+# Serial Configuration
+DEFAULT_BAUD_RATE = 115200
