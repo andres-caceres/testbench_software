@@ -72,7 +72,13 @@ class SerialWorker(QThread):
 
             # Convert values to floats where possible and emit
             telemetry = {}
+            # Ensure control_signal is first if it exists
+            if "control_signal" in data:
+                telemetry["control_signal"] = float(data["control_signal"]) if isinstance(data["control_signal"], str) and data["control_signal"].replace('.', '', 1).isdigit() else data["control_signal"]
+
             for k, v in data.items():
+                if k == "control_signal":
+                    continue
                 try:
                     telemetry[k] = float(v)
                 except ValueError:
@@ -148,6 +154,7 @@ class MockSerialWorker(QThread):
 
             # Generate fake telemetry
             telemetry = {
+                "control_signal": random.uniform(0, 1),
                 "rpm": random.uniform(1000, 5000),
                 "thrust_kg": random.uniform(0, 10),
                 "current_a": random.uniform(0, 20),

@@ -39,18 +39,37 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         # --- Plotting Section ---
         self.plot_container.setFrameStyle(QFrame.Shape.StyledPanel)
 
-        self.plot_selector_cb.addItems(["RPM", "Thrust (kg)", "Current (A)", "Temp (C)"])
-        self.plot_selector_cb.currentIndexChanged.connect(self.change_plot)
-
-        self.plot_widget = RealTimePlotWidget(title="RPM")
+        self.plot_widget = RealTimePlotWidget(title="Telemetry")
         self.plot_layout.addWidget(self.plot_widget)
+
+        # Define telemetry series configuration
+        self.telemetry_config = {
+            "control_signal": {"label": "Control Signal", "color": "black"},
+            "rpm": {"label": "RPM", "color": "red"},
+            "thrust_kg": {"label": "Thrust (kg)", "color": "blue"},
+            "current_a": {"label": "Current (A)", "color": "green"},
+            "temp_c": {"label": "Temp (C)", "color": "orange"},
+            "vibration": {"label": "Vibration", "color": "purple"}
+        }
+
+        # Initialize lines for all possible series
+        for key, config in self.telemetry_config.items():
+            self.plot_widget.add_series(key, config["label"], config["color"])
+
+        # Checkbox logic
+        self.rpm_cb.stateChanged.connect(self.update_plot_visibility)
+        self.thrust_cb.stateChanged.connect(self.update_plot_visibility)
+        self.current_cb.stateChanged.connect(self.update_plot_visibility)
+        self.temp_cb.stateChanged.connect(self.update_plot_visibility)
+        self.vibration_cb.stateChanged.connect(self.update_plot_visibility)
+        self.control_signal_cb.stateChanged.connect(self.update_plot_visibility)
 
         # --- Data Readout Section ---
         self.readout_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
 
         # --- Control Section ---
-        self.launch_btn.setStyleSheet("background-color: orange; font-weight: bold; font-size: 16px;")
-        self.launch_btn.clicked.connect(self.initiate_launch)
+        self.run_test_btn.setStyleSheet("background-color: orange; font-weight: bold; font-size: 16px;")
+        self.run_test_btn.clicked.connect(self.initiate_launch)
 
         # --- Setup Signals ---
         self.serial_worker.telemetry_received.connect(self.handle_telemetry)
@@ -70,7 +89,29 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         worker.state_changed.connect(self.handle_state_change)
         worker.connection_status.connect(self.handle_connection_status)
 
+    def toggle_mock_mode(self):
+        """Switches the serial worker between SerialWorker and MockSerialWorker."""
+        self.serial_worker.stop()
+        self.serial_worker.wait()
+
+        if self.mock_mode_cb.isChecked():
+            self.serial_worker = MockSerialWorker()
+            print("Switched to Mock Mode")
+        else:
+            self.serial_worker = SerialWorker()
+            print("Switched to Real Serial Mode")
+
+        self.connect_worker_signals(self.serial_worker)
+        self.serial_worker.start()
+
+        # Update UI state
+        if not self.mock_mode_cb.isChecked():
+            self.connect_btn.setText("Connect")
+        else:
+            self.connect_btn.setText("Mock Connected")
+
     def toggle_connection(self):
+
         port = self.port_combo.currentText()
         if self.serial_worker.serial_conn and self.serial_worker.serial_conn.is_open:
             self.serial_worker.disconnect()
@@ -83,10 +124,30 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         self.connect_btn.setText("Disconnect" if connected else "Connect")
         print(f"Connection Status: {message}")
 
+    def update_plot_visibility(self):
+        """Updates the active lines in the plot widget based on checkbox states."""
+        # Re-construct the active lines dictionary
+        active_lines = {}
+        for key, config in self.telemetry_config.items():
+            checkbox = None
+            if key == "rpm": checkbox = self.rpm_cb
+            elif key == "thrust_kg": checkbox = self.thrust_cb
+            elif key == "current_a": checkbox = self.current_cb
+            elif key == "temp_c": checkbox = self.temp_cb
+            elif key == "vibration": checkbox = self.vibration_cb
+            elif key == "control_signal": checkbox = self.control_signal_cb
+
+            if checkbox and checkbox.isChecked():
+                active_lines[key] = self.plot_widget.lines.get(key)
+
+        self.plot_widget.lines = active_lines
+        self.plot_widget.draw()
+
     def handle_telemetry(self, data):
         # Update data model
         for key, value in data.items():
             key_map = {
+                "control_signal": "control_signal",
                 "rpm": "rpm",
                 "thrust_kg": "thrust_kg",
                 "current_a": "current_a",
@@ -97,24 +158,24 @@ class MainWindow(QMainWindow, Ui_MainWindow):
                 self.data_model.update_telemetry(key_map[key], value)
 
                 # Update Table
-                col = {"rpm": 0, "thrust_kg": 1, "current_a": 2, "temp_c": 3, "vibration": 4}[key_map[key]]
+                col = {"control_signal": 0, "rpm": 1, "thrust_kg": 2, "current_a": 3, "temp_c": 4, "vibration": 5}[key_map[key]]
                 self.readout_table.setItem(0, col, QTableWidgetItem(str(value)))
 
-        # Update Plot
-        if "RPM" in self.plot_selector_cb.currentText(): matched_key = "rpm"
-        elif "Thrust" in self.plot_selector_cb.currentText(): matched_key = "thrust_kg"
-        elif "Current" in self.plot_selector_cb.currentText(): matched_key = "current_a"
-        elif "Temp" in self.plot_selector_cb.currentText(): matched_key = "temp_c"
-        else: matched_key = None
+        # Update Plot (Overlay)
+        # Build a dict of only active series data
+        plot_data = {}
+        for key in self.plot_widget.lines.keys():
+            y_values = self.data_model.get_data_for_plot(key)
+            if y_values:
+                plot_data[key] = y_values
 
-        if matched_key:
-            y_values = self.data_model.get_data_for_plot(matched_key)
-            self.plot_widget.update_plot(y_values, title=self.plot_selector_cb.currentText())
+        if plot_data:
+            self.plot_widget.update_plot(plot_data, title="Telemetry")
 
         # Log to CSV if in STATE_RUN_TEST
         if self.data_model.current_state == STATE_RUN_TEST:
             if self.csv_writer:
-                self.csv_writer.writerow([time.time()] + [self.data_model.raw_values[k] for k in ["rpm", "thrust_kg", "current_a", "temp_c"]])
+                self.csv_writer.writerow([time.time()] + [self.data_model.raw_values[k] for k in ["control_signal", "rpm", "thrust_kg", "current_a", "temp_c", "vibration"]])
 
     def handle_state_change(self, state_name):
         self.data_model.update_state(state_name)
@@ -132,18 +193,17 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         if state_name == STATE_RUN_TEST:
             # Start CSV logging
             self.csv_file = "test_log.csv"
-            self.csv_writer = csv.writer(open(self.csv_file, "a", newline=""))
-            self.csv_writer.writerow(["timestamp", "rpm", "thrust_kg", "current_a", "temp_c"])
+            self.csv_file_handle = open(self.csv_file, "a", newline="")
+            self.csv_writer = csv.writer(self.csv_file_handle)
+            self.csv_writer.writerow(["timestamp", "control_signal", "rpm", "thrust_kg", "current_a", "temp_c", "vibration"])
             print(f"Started logging to {self.csv_file}")
         elif state_name == STATE_TEST_COMPLETE:
-            if self.csv_writer:
-                self.csv_writer.close()
+            if self.csv_file_handle:
+                self.csv_file_handle.close()
+                self.csv_file_handle = None
                 self.csv_writer = None
             print("Logging finished.")
 
-    def change_plot(self):
-        self.plot_widget.axes.set_title(self.plot_selector_cb.currentText())
-        self.plot_widget.draw()
 
     def initiate_launch(self):
         """Prepares the rig for the start button press."""

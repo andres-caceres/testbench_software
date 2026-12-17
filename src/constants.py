@@ -13,7 +13,7 @@ STATE_FAULT_STOP = "STATE_FAULT_STOP"
 
 # Plotting Configuration
 PLOT_WINDOW_SIZE = 100
-UPDATE_INTERVAL_MS = 50
+PLOT_WINDOW_SECONDS = 5.0
 
 # Safety Limits (Defaults - can be overridden via Serial/UI)
 MAX_TEMP_C = 80.0

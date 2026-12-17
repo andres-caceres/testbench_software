@@ -106,14 +106,49 @@
        <item>
         <layout class="QHBoxLayout" name="horizontalLayout_2">
          <item>
-          <widget class="QLabel" name="label_3">
+          <widget class="QCheckBox" name="control_signal_cb">
            <property name="text">
-            <string>Select Plot:</string>
+            <string>Control Signal</string>
+           </property>
+           <property name="checked">
+            <bool>true</bool>
            </property>
           </widget>
          </item>
          <item>
-          <widget class="QComboBox" name="plot_selector_cb"/>
+          <widget class="QCheckBox" name="rpm_cb">
+           <property name="text">
+            <string>RPM</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QCheckBox" name="thrust_cb">
+           <property name="text">
+            <string>Thrust</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QCheckBox" name="current_cb">
+           <property name="text">
+            <string>Current</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QCheckBox" name="temp_cb">
+           <property name="text">
+            <string>Temp</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QCheckBox" name="vibration_cb">
+           <property name="text">
+            <string>Vibration</string>
+           </property>
+          </widget>
          </item>
          <item>
           <spacer name="horizontalSpacer_2">
@@ -163,6 +198,11 @@
          </row>
          <column>
           <property name="text">
+           <string>Control Signal</string>
+          </property>
+         </column>
+         <column>
+          <property name="text">
            <string>RPM</string>
           </property>
          </column>
@@ -193,6 +233,25 @@
     </item>
     <item>
      <layout class="QHBoxLayout" name="footer_layout">
+      <item>
+       <widget class="QPushButton" name="sim_btn">
+        <property name="minimumSize">
+         <size>
+          <width>0</width>
+          <height>60</height>
+         </size>
+        </property>
+        <property name="maximumSize">
+         <size>
+          <width>16777215</width>
+          <height>60</height>
+         </size>
+        </property>
+        <property name="text">
+         <string>Simulate Button</string>
+        </property>
+       </widget>
+      </item>
       <item>
        <widget class="QPushButton" name="run_test_btn">
         <property name="minimumSize">
