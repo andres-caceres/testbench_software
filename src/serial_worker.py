@@ -154,7 +154,7 @@ class MockSerialWorker(QThread):
 
             # Generate fake telemetry
             telemetry = {
-                "control_signal": random.uniform(0, 1),
+                "control_signal": random.uniform(0, 100),
                 "rpm": random.uniform(1000, 5000),
                 "thrust_kg": random.uniform(0, 10),
                 "current_a": random.uniform(0, 20),

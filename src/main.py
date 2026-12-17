@@ -30,7 +30,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         self.status_label.setText(f"State: {self.data_model.current_state}")
         self.status_label.setStyleSheet("font-weight: bold; font-size: 14px; color: blue; padding: 5px;")
 
-        self.port_combo.addItems(["COM1", "COM2", "COM3", "COM4", "COM5"]) # Placeholder, populated via scan
+        self.port_combo.addItems(["COM0"]) # Placeholder, populated via scan
 
         self.mock_mode_cb.stateChanged.connect(self.toggle_mock_mode)
 
@@ -39,22 +39,32 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         # --- Plotting Section ---
         self.plot_container.setFrameStyle(QFrame.Shape.StyledPanel)
 
-        self.plot_widget = RealTimePlotWidget(title="Telemetry")
+        self.plot_widget = RealTimePlotWidget()
         self.plot_layout.addWidget(self.plot_widget)
 
         # Define telemetry series configuration
         self.telemetry_config = {
-            "control_signal": {"label": "Control Signal", "color": "black"},
+            "control_signal": {"label": "Control Signal", "color": "tab:blue"},
             "rpm": {"label": "RPM", "color": "red"},
             "thrust_kg": {"label": "Thrust (kg)", "color": "blue"},
             "current_a": {"label": "Current (A)", "color": "green"},
             "temp_c": {"label": "Temp (C)", "color": "orange"},
             "vibration": {"label": "Vibration", "color": "purple"}
         }
-
+        # Check all the checkboxes by default
+        self.control_signal_cb.setChecked(True)
+        self.rpm_cb.setChecked(True)
+        self.thrust_cb.setChecked(True)
+        self.current_cb.setChecked(True)
+        self.temp_cb.setChecked(True)
+        self.vibration_cb.setChecked(True)
+        
         # Initialize lines for all possible series
         for key, config in self.telemetry_config.items():
-            self.plot_widget.add_series(key, config["label"], config["color"])
+            if key == "control_signal":
+                self.plot_widget.add_series(key, config["label"], config["color"], axis=self.plot_widget.twin_axes)
+            else:
+                self.plot_widget.add_series(key, config["label"], config["color"])
 
         # Checkbox logic
         self.rpm_cb.stateChanged.connect(self.update_plot_visibility)
@@ -126,8 +136,6 @@ class MainWindow(QMainWindow, Ui_MainWindow):
 
     def update_plot_visibility(self):
         """Updates the active lines in the plot widget based on checkbox states."""
-        # Re-construct the active lines dictionary
-        active_lines = {}
         for key, config in self.telemetry_config.items():
             checkbox = None
             if key == "rpm": checkbox = self.rpm_cb
@@ -137,10 +145,12 @@ class MainWindow(QMainWindow, Ui_MainWindow):
             elif key == "vibration": checkbox = self.vibration_cb
             elif key == "control_signal": checkbox = self.control_signal_cb
 
-            if checkbox and checkbox.isChecked():
-                active_lines[key] = self.plot_widget.lines.get(key)
-
-        self.plot_widget.lines = active_lines
+            if checkbox:
+                line = self.plot_widget.lines.get(key)
+                if line is not None:
+                    line.set_visible(checkbox.isChecked())
+                    
+        self.plot_widget.update_legend()
         self.plot_widget.draw()
 
     def handle_telemetry(self, data):
@@ -170,7 +180,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
                 plot_data[key] = y_values
 
         if plot_data:
-            self.plot_widget.update_plot(plot_data, title="Telemetry")
+            self.plot_widget.update_plot(plot_data)
 
         # Log to CSV if in STATE_RUN_TEST
         if self.data_model.current_state == STATE_RUN_TEST:

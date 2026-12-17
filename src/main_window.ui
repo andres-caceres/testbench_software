@@ -69,11 +69,6 @@
           <height>30</height>
          </size>
         </property>
-        <item>
-         <property name="text">
-          <string>COM 0</string>
-         </property>
-        </item>
        </widget>
       </item>
       <item>
@@ -107,8 +102,14 @@
         <layout class="QHBoxLayout" name="horizontalLayout_2">
          <item>
           <widget class="QCheckBox" name="control_signal_cb">
+           <property name="enabled">
+            <bool>true</bool>
+           </property>
            <property name="text">
             <string>Control Signal</string>
+           </property>
+           <property name="checkable">
+            <bool>true</bool>
            </property>
            <property name="checked">
             <bool>true</bool>
@@ -280,10 +281,60 @@
     <property name="title">
      <string>File</string>
     </property>
+    <addaction name="actionNew_Test"/>
+    <addaction name="actionLoad_Test"/>
+    <addaction name="separator"/>
+    <addaction name="actionSave_Test_Results"/>
+    <addaction name="actionLoad_Test_Results"/>
+    <addaction name="separator"/>
+    <addaction name="actionExport_Test_Results"/>
+   </widget>
+   <widget class="QMenu" name="menuEdit">
+    <property name="title">
+     <string>Edit</string>
+    </property>
+    <addaction name="actionPreferences"/>
+   </widget>
+   <widget class="QMenu" name="menuHelp">
+    <property name="title">
+     <string>Help</string>
+    </property>
    </widget>
    <addaction name="menuFile"/>
+   <addaction name="menuEdit"/>
+   <addaction name="menuHelp"/>
   </widget>
   <widget class="QStatusBar" name="statusbar"/>
+  <action name="actionNew_Test">
+   <property name="text">
+    <string>New Test</string>
+   </property>
+  </action>
+  <action name="actionLoad_Test">
+   <property name="text">
+    <string>Load Test</string>
+   </property>
+  </action>
+  <action name="actionSave_Test_Results">
+   <property name="text">
+    <string>Save Test Results</string>
+   </property>
+  </action>
+  <action name="actionLoad_Test_Results">
+   <property name="text">
+    <string>Load Test Results</string>
+   </property>
+  </action>
+  <action name="actionExport_Test_Results">
+   <property name="text">
+    <string>Export Test Results</string>
+   </property>
+  </action>
+  <action name="actionPreferences">
+   <property name="text">
+    <string>Preferences</string>
+   </property>
+  </action>
  </widget>
  <resources/>
  <connections/>
