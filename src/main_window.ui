@@ -48,6 +48,36 @@
        </spacer>
       </item>
       <item>
+       <widget class="QLabel" name="label">
+        <property name="text">
+         <string>Current test:</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLineEdit" name="current_test_le"/>
+      </item>
+      <item>
+       <widget class="QPushButton" name="pushButton">
+        <property name="text">
+         <string>Change Test Parameters</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <spacer name="horizontalSpacer_3">
+        <property name="orientation">
+         <enum>Qt::Orientation::Horizontal</enum>
+        </property>
+        <property name="sizeHint" stdset="0">
+         <size>
+          <width>40</width>
+          <height>20</height>
+         </size>
+        </property>
+       </spacer>
+      </item>
+      <item>
        <widget class="QCheckBox" name="mock_mode_cb">
         <property name="text">
          <string>MockMode</string>
@@ -282,7 +312,6 @@
      <string>File</string>
     </property>
     <addaction name="actionNew_Test"/>
-    <addaction name="actionLoad_Test"/>
     <addaction name="separator"/>
     <addaction name="actionSave_Test_Results"/>
     <addaction name="actionLoad_Test_Results"/>

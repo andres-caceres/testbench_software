@@ -1,7 +1,7 @@
 import sys
 import csv
 import time
-from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
+from PyQt6.QtWidgets import (QApplication, QDialog, QMainWindow, QMessageBox, QWidget, QVBoxLayout,
                              QHBoxLayout, QLabel, QPushButton, QComboBox,
                              QTableWidget, QTableWidgetItem, QFrame, QCheckBox,
                              QHeaderView)
@@ -12,6 +12,175 @@ from serial_worker import SerialWorker, MockSerialWorker
 from plot_widgets import RealTimePlotWidget
 
 from main_window_ui import Ui_MainWindow
+from new_test_dialog_ui import Ui_NewTestDialog
+from bench_test import BenchTest, TestMetadata, ManualParameters, AutomaticParameters, TelemetryData, TestType
+
+class NewTestDialog(QDialog, Ui_NewTestDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setupUi(self)
+        self.setWindowTitle("Create New Test")
+        self.setModal(True)
+        self.default_test_name = "Test_01"
+        self.name_manually_edited = False  # Track user edits explicitly
+        self.name_le.setText(self.default_test_name)
+
+        self.new_test = None  # Will hold the BenchTest instance after acceptance
+
+        # Connect signals
+        self.auto_rb.toggled.connect(self.changeTestType)
+        self.manual_rb.toggled.connect(self.changeTestType)
+        self.motor_le.textChanged.connect(self.updateTestName)
+        self.esc_le.textChanged.connect(self.updateTestName)
+        self.name_le.textEdited.connect(self.onNameEdited)
+
+        # For the automatic case where total duration is calculated from interval time and number of intervals
+        self.increment_interval_spinBox.valueChanged.connect(self.updateTotalDuration)
+        self.total_steps_spinBox.valueChanged.connect(self.updateTotalDuration)
+
+        self.updateTestName()  # Initialize the test name
+        self.changeTestType()  # Initialize the dialog based on the default selection
+
+    def onNameEdited(self, text):
+        """Fires only when the user physically types in the name field."""
+        self.name_manually_edited = True
+
+    def updateTestName(self):
+        """Updates the test name based on motor and ESC inputs."""
+        if self.name_manually_edited:
+            return
+
+        motor = self.motor_le.text().strip()
+        esc = self.esc_le.text().strip()
+
+        parts = [self.default_test_name]
+        if motor:
+            parts.append(motor)
+        if esc:
+            parts.append(esc)
+        text = "_".join(parts)
+        if len(text) > self.name_le.maxLength():
+            text = text[:self.name_le.maxLength()]
+        self.name_le.setText(text)
+
+    def changeTestType(self):
+        """Adjusts the dialog fields based on the selected test type."""
+
+        self.test_duration_spinBox.setValue(self.test_duration_spinBox.minimum())
+
+        if self.auto_rb.isChecked():
+            self.test_duration_spinBox.setEnabled(False)
+
+            # Show automatic test parameters
+            self.start_setpoint_spinBox.setValue(self.start_setpoint_spinBox.minimum())
+            self.start_setpoint_spinBox.show()
+            self.start_setpoint_lb.show()
+            self.end_setpoint_spinBox.setValue(self.end_setpoint_spinBox.maximum())
+            self.end_setpoint_spinBox.show()
+            self.end_setpoint_lb.show()
+            self.setpoint_increment_spinBox.setValue(self.setpoint_increment_spinBox.minimum())
+            self.setpoint_increment_lb.show()
+            self.setpoint_increment_spinBox.show()
+            self.setpoint_increment_spinBox.setValue(self.setpoint_increment_spinBox.minimum())
+            self.increment_interval_lb.show()
+            self.increment_interval_spinBox.show()
+            self.total_steps_spinBox.setValue(self.total_steps_spinBox.minimum())
+            self.total_steps_lb.show()
+            self.total_steps_spinBox.show()
+
+            # Hide manual test parameters
+            self.setpoint_lb.hide()
+            self.setpoint_spinBox.hide()
+
+        else:
+            self.test_duration_spinBox.setEnabled(True)
+
+            # Hide automatic test parameters
+            self.test_duration_spinBox.setEnabled(True)
+            self.start_setpoint_spinBox.hide()
+            self.start_setpoint_lb.hide()
+            self.end_setpoint_spinBox.hide()
+            self.end_setpoint_lb.hide()
+            self.setpoint_increment_lb.hide()
+            self.setpoint_increment_spinBox.hide()
+            self.increment_interval_lb.hide()
+            self.increment_interval_spinBox.hide()
+            self.total_steps_lb.hide()
+            self.total_steps_spinBox.hide()
+
+            # Show manual test parameters
+            self.setpoint_spinBox.setValue(self.setpoint_spinBox.minimum())
+            self.setpoint_lb.show()
+            self.setpoint_spinBox.show()
+
+    def updateTotalDuration(self):
+        """Calculates total test duration for automatic tests and updates the total time spinbox."""
+        if not self.auto_rb.isChecked():
+            return
+
+        interval_time = self.increment_interval_spinBox.value()
+        num_intervals = self.total_steps_spinBox.value()
+        total_duration = interval_time * num_intervals
+        if total_duration > self.test_duration_spinBox.maximum():
+            total_duration = self.test_duration_spinBox.maximum()
+
+        self.test_duration_spinBox.setValue(total_duration)
+
+    def accept(self):
+        """Overrides QDialog.accept() to validate fields before closing."""
+        errors = []
+
+        test_name = self.name_le.text().strip()
+        if not test_name:
+            errors.append("Test name cannot be empty.")
+
+        if self.auto_rb.isChecked():
+            if self.interval_time_sb.value() <= 0:
+                errors.append("Interval Time must be greater than 0.")
+            if self.num_intervals_sb.value() <= 0:
+                errors.append("Number of Intervals must be greater than 0.")
+            if self.setpoint_increment_sb.value() == 0:
+                errors.append("Setpoint Increment cannot be 0.")
+            if self.start_setpoint_sb.value() == self.end_setpoint_sb.value():
+                errors.append("Start Setpoint and End Setpoint cannot be equal.")
+
+        if errors:
+            QMessageBox.warning(self, "Invalid Test Configuration", "\n".join(errors))
+            return  # Stay open without calling super().accept()
+        
+        # Validation passed — create object and close dialog
+        test_metadata =TestMetadata(
+                    name=self.name_le.text().strip(),
+                    motor=self.motor_le.text().strip() if self.motor_le.text() else None,
+                    esc=self.esc_le.text().strip() if self.esc_le.text() else None,
+                    battery=self.battery_le.text().strip() if self.battery_le.text() else None,
+                    description=self.description_plainTextEdit.toPlainText().strip() if self.description_plainTextEdit.toPlainText() else None
+                )
+        
+        if self.auto_rb.isChecked():
+            self.new_test = BenchTest(
+                test_type=TestType.AUTOMATIC,
+                metadata=test_metadata,
+                parameters=AutomaticParameters(
+                    start_setpoint=self.start_setpoint_spinBox.value(),
+                    end_setpoint=self.end_setpoint_spinBox.value(),
+                    setpoint_increment=self.setpoint_increment_spinBox.value(),
+                    increment_interval=self.increment_interval_spinBox.value(),
+                    total_steps=self.total_steps_spinBox.value()
+                )
+            )
+        else:
+            self.new_test = BenchTest(
+                test_type=TestType.MANUAL,
+                metadata=test_metadata,
+                parameters=ManualParameters(
+                    setpoint=self.setpoint_spinBox.value(),
+                    test_duration=self.test_duration_spinBox.value()
+                )
+            )
+        
+        super().accept()
+
 
 class MainWindow(QMainWindow, Ui_MainWindow):
     def __init__(self):
@@ -24,6 +193,8 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         self.serial_worker = SerialWorker()
         self.connect_worker_signals(self.serial_worker)
 
+        self.current_test = None  # Will hold the current BenchTest instance
+
         # Setup UI
 
         # --- Header Section (Connection & Status) ---
@@ -35,6 +206,8 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         self.mock_mode_cb.stateChanged.connect(self.toggle_mock_mode)
 
         self.connect_btn.clicked.connect(self.toggle_connection)
+
+        self.actionNew_Test.triggered.connect(self.open_new_test_dialog) 
 
         # --- Plotting Section ---
         self.plot_container.setFrameStyle(QFrame.Shape.StyledPanel)
@@ -92,6 +265,15 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         # CSV Logging state
         self.csv_file = None
         self.csv_writer = None
+
+    def open_new_test_dialog(self):
+        dialog = NewTestDialog(self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.current_test = dialog.new_test
+            self.current_test_le.setText(self.current_test.metadata.name)
+            print("New Test Configuration Accepted:")
+        else:
+            print("New Test Configuration Cancelled.")
 
     def connect_worker_signals(self, worker):
         """Connects the signals from the given worker to the UI."""
